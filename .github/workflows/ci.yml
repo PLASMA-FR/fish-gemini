@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Verify icons and syntax (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          npm run icons
+          test -s assets/icon.png
+          test -s assets/tray-icon.png
+          test -s assets/tray-iconTemplate.png
+          test -s assets/tray-iconTemplate@2x.png
+          for f in src/main/*.js scripts/*.js src/renderer/*.js src/renderer/*/*.js; do
+            node --check "$f"
+          done
+
+      - name: Run tests (Linux headless)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: xvfb-run -a npm test
+
+      - name: Run tests (Windows / macOS)
+        if: matrix.os != 'ubuntu-latest'
+        shell: bash
+        run: npm test

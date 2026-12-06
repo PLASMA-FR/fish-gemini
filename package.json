@@ -1,0 +1,23 @@
+{
+  "name": "fish-gemini",
+  "productName": "Fish Gemini",
+  "version": "1.0.0",
+  "description": "Cross-platform pixel-art koi pond live desktop wallpaper, music-reactive dancing fish visualizer, and Feeding Frenzy arcade minigame.",
+  "main": "src/main/main.js",
+  "author": "Fish Gemini Contributors",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "start:windowed": "electron . --windowed",
+    "start:frenzy": "electron . --windowed --mode=frenzy",
+    "icons": "node scripts/generate-icons.js",
+    "test": "node scripts/generate-icons.js --verify && node --test tests/unit.test.js",
+    "dist:linux": "electron-builder --linux",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

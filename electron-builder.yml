@@ -1,0 +1,76 @@
+appId: com.fishgemini.app
+productName: Fish Gemini
+copyright: Copyright © 2026 Fish Gemini Contributors
+
+directories:
+  output: dist
+  buildResources: assets
+
+files:
+  - src/**/*
+  - assets/**/*
+  - package.json
+
+asar: true
+asarUnpack:
+  - assets/**/*
+
+win:
+  icon: assets/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+    - target: portable
+      arch:
+        - x64
+        - arm64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Fish Gemini
+
+portable:
+  artifactName: "${productName}-${version}-${arch}-portable.${ext}"
+
+mac:
+  icon: assets/icon.png
+  category: public.app-category.entertainment
+  darkModeSupport: true
+  extendInfo:
+    LSUIElement: true
+    NSMicrophoneUsageDescription: Fish Gemini listens to audio so the koi fish can dance in sync with your music.
+    NSAudioCaptureUsageDescription: Fish Gemini captures system audio loopback so the koi fish can dance to your music.
+    NSScreenCaptureUsageDescription: Fish Gemini uses system audio loopback to sync the koi fish dance formations to your music.
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  title: "${productName} ${version}"
+
+linux:
+  icon: assets/icon.png
+  category: Graphics;Game
+  maintainer: Fish Gemini Contributors
+  synopsis: Pixel-art koi pond live desktop wallpaper and Feeding Frenzy arcade game
+  description: Interactive pixel-art koi pond live desktop wallpaper with music-reactive dancing fish and built-in Feeding Frenzy minigame.
+  target:
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+    - target: deb
+      arch:
+        - x64
+        - arm64
