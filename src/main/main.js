@@ -12,6 +12,7 @@ const {
   screen,
   session,
   desktopCapturer,
+  dialog,
 } = require('electron');
 
 const {
@@ -68,6 +69,33 @@ let tray = null;
 let isQuitting = false;
 let quitCleanupInProgress = false;
 let isSwitchingWindow = false;
+let cursorPollTimer = null;
+
+// In live-wallpaper mode the window sits behind the desktop icon layer, which
+// swallows mouse-move events. Poll the OS cursor position and forward it to the
+// renderer so the koi can still flee from the pointer.
+function startCursorPolling() {
+  if (cursorPollTimer || process.platform !== 'win32') return;
+  cursorPollTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (state.mode !== 'wallpaper') return;
+    try {
+      const pt = screen.getCursorScreenPoint();
+      const bounds = getPrimaryDisplayBounds();
+      mainWindow.webContents.send('koi:pointer', { x: pt.x - bounds.x, y: pt.y - bounds.y });
+    } catch {
+      // Display may be unavailable during teardown; ignore.
+    }
+  }, 66);
+  if (typeof cursorPollTimer.unref === 'function') cursorPollTimer.unref();
+}
+
+function stopCursorPolling() {
+  if (cursorPollTimer) {
+    clearInterval(cursorPollTimer);
+    cursorPollTimer = null;
+  }
+}
 
 function getHighScoreFilePath() {
   return path.join(app.getPath('userData'), 'highscore.json');
@@ -213,7 +241,7 @@ function updateTrayMenu() {
       label: 'Dance Formation',
       submenu: [
         {
-          label: 'Auto Cycle',
+          label: 'Auto (Follows Music)',
           type: 'radio',
           checked: state.danceFormation === 'auto',
           click: () => setDanceFormation('auto'),
@@ -522,6 +550,34 @@ function registerIpcHandlers() {
     updateTrayMenu();
     return { musicMuted: state.musicMuted };
   });
+
+  // Soundpad: let the user pick audio files; return their bytes to the renderer.
+  ipcMain.handle('koi:pickSounds', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return [];
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Add sounds to the soundpad',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Audio', extensions: ['wav', 'mp3', 'ogg', 'flac', 'm4a', 'aac', 'opus'] },
+      ],
+    });
+    if (result.canceled) return [];
+
+    const files = [];
+    for (const filePath of result.filePaths) {
+      try {
+        const stat = fs.statSync(filePath);
+        if (!stat.isFile() || stat.size > 25 * 1024 * 1024) continue;
+        files.push({
+          name: path.basename(filePath),
+          data: fs.readFileSync(filePath).toString('base64'),
+        });
+      } catch (err) {
+        console.warn('[Fish Gemini] Could not read sound file:', filePath, err.message);
+      }
+    }
+    return files;
+  });
 }
 
 app.on('second-instance', () => {
@@ -534,6 +590,7 @@ app.on('second-instance', () => {
 
 app.on('before-quit', (event) => {
   isQuitting = true;
+  stopCursorPolling();
 
   if (
     process.platform === 'win32' &&
@@ -581,6 +638,7 @@ app.whenReady().then(async () => {
   setupDisplayMediaHandler();
   registerIpcHandlers();
   setupTray();
+  startCursorPolling();
   await createMainWindow();
 
   screen.on('display-metrics-changed', () => {

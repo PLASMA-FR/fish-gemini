@@ -308,8 +308,12 @@ function runPowerShell(script) {
 }
 
 /**
- * Attach Electron BrowserWindow to Windows Desktop WorkerW layer behind icons:
- *   Progman -> SendMessageTimeout(0x052C) -> find WorkerW behind SHELLDLL_DefView -> SetParent
+ * Attach Electron BrowserWindow to the Windows desktop layer behind the icons.
+ *   Windows 10: Progman -> SendMessageTimeout(0x052C) -> WorkerW behind
+ *               SHELLDLL_DefView -> SetParent.
+ *   Windows 11: SHELLDLL_DefView lives directly under Progman and there is no
+ *               WorkerW behind it, so parent to Progman and place the window
+ *               immediately below the icon view in z-order.
  */
 async function attachWindowsWorkerW(win, displayBounds, scaleFactor = 1) {
   if (process.platform !== 'win32' || !win || win.isDestroyed()) {
@@ -330,10 +334,10 @@ using System.Runtime.InteropServices;
 public static class FishGeminiDesktop {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
-  [DllImport("user32.dll", SetLastError = true)]
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
   public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 
-  [DllImport("user32.dll", SetLastError = true)]
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
   public static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string className, string windowTitle);
 
   [DllImport("user32.dll", SetLastError = true)]
@@ -352,9 +356,9 @@ public static class FishGeminiDesktop {
   public static extern bool SetWindowPos(
     IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-  public static bool Attach(long childHwnd, int width, int height) {
+  public static int Attach(long childHwnd, int width, int height) {
     IntPtr progman = FindWindow("Progman", null);
-    if (progman == IntPtr.Zero) return false;
+    if (progman == IntPtr.Zero) return 0;
     IntPtr result = IntPtr.Zero;
     SendMessageTimeout(progman, 0x052C, new IntPtr(0xD), new IntPtr(1), 0x0000, 1000, out result);
 
@@ -368,21 +372,35 @@ public static class FishGeminiDesktop {
       return true;
     }, IntPtr.Zero);
 
-    if (workerW == IntPtr.Zero) {
-      workerW = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
-    }
-    if (workerW == IntPtr.Zero) return false;
-
     IntPtr child = new IntPtr(childHwnd);
-    SetParent(child, workerW);
-    SetWindowPos(child, IntPtr.Zero, 0, 0, width, height, 0x0040);
-    return true;
+
+    if (workerW != IntPtr.Zero) {
+      // Classic Windows 10 layout: dedicated WorkerW right behind the icons.
+      SetParent(child, workerW);
+      SetWindowPos(child, IntPtr.Zero, 0, 0, width, height, 0x0050);
+      return 1;
+    }
+
+    // Windows 11 layout: no WorkerW behind the icons.
+    IntPtr defView = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+    if (defView == IntPtr.Zero) return 0;
+    SetParent(child, progman);
+    // Insert directly below the icon view: icons stay on top, pond fills the rest.
+    SetWindowPos(child, defView, 0, 0, width, height, 0x0050);
+    return 2;
   }
 }
 "@
 Add-Type -TypeDefinition $code -Language CSharp -ErrorAction Stop
-$ok = [FishGeminiDesktop]::Attach(${hwnd}, ${w}, ${h})
-if ($ok) { Write-Output "ATTACHED" } else { Write-Output "FALLBACK" }
+# Explorer's desktop layers can take a moment to appear (especially right after
+# login), so retry instead of silently falling back to a floating fullscreen
+# window that has to be fixed by toggling modes manually.
+$layer = 0
+for ($i = 0; $i -lt 8 -and $layer -eq 0; $i++) {
+  $layer = [FishGeminiDesktop]::Attach(${hwnd}, ${w}, ${h})
+  if ($layer -eq 0) { Start-Sleep -Milliseconds 500 }
+}
+if ($layer -ne 0) { Write-Output "ATTACHED:$layer" } else { Write-Output "FALLBACK" }
 `;
 
   try {
@@ -422,10 +440,38 @@ public static class FishGeminiDetach {
   public static extern bool SetWindowPos(
     IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+  private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+  private static extern IntPtr GetWindowLong32(IntPtr hWnd, int nIndex);
+
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+  private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+  private static extern IntPtr SetWindowLong32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+  private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) {
+    return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : GetWindowLong32(hWnd, nIndex);
+  }
+
+  private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) {
+    return IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : SetWindowLong32(hWnd, nIndex, dwNewLong);
+  }
+
   public static void Detach(long childHwnd, int x, int y, int width, int height) {
     IntPtr child = new IntPtr(childHwnd);
     SetParent(child, IntPtr.Zero);
-    SetWindowPos(child, new IntPtr(-1), x, y, width, height, 0x0040);
+
+    // SetParent leaves the child-window style behind; restore a normal
+    // top-level style so the window stays visible and interactive afterwards.
+    long style = GetWindowLongPtr(child, -16).ToInt64();
+    long fixedStyle = style & ~0x40000000L; // clear WS_CHILD
+    if ((fixedStyle & 0x00CF0000L) == 0) fixedStyle |= 0x80000000L; // ensure WS_POPUP if no frame bits
+    if (fixedStyle != style) SetWindowLongPtr(child, -16, new IntPtr(fixedStyle));
+
+    SetWindowPos(child, IntPtr.Zero, x, y, width, height, 0x0040 | 0x0010 | 0x0020);
   }
 }
 "@
@@ -514,13 +560,19 @@ async function applyPlatformWindowBehavior(
       win.show();
     }
   } else if (platform === 'win32') {
-    win.setIgnoreMouseEvents(true);
+    // Forward mouse-move events even while click-through, so the koi can see
+    // the cursor and scatter away from it in live wallpaper mode.
+    win.setIgnoreMouseEvents(true, { forward: true });
     if (typeof win.setFocusable === 'function') {
       win.setFocusable(false);
     }
     win.showInactive();
     const res = await attachWindowsWorkerW(win, displayBounds, scaleFactor);
     workerWAttached = Boolean(res.ok);
+    if (workerWAttached) {
+      // Re-assert visibility once the window lives inside the WorkerW layer.
+      win.showInactive();
+    }
   } else {
     win.show();
   }

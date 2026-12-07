@@ -266,6 +266,8 @@ export class Fish {
     this._wanderTimer = 0.5 + hash01((Number(id) || 1) * 9.1) * 2.5;
     this._baseSpeed = this.speed;
     this._turnBend = 0;
+    // Startle/flee level: spikes when the cursor comes close, then decays
+    this._fear = 0;
     this._seed = (typeof id === 'number' ? id : String(id).length * 17) + hash01(x * 0.13 + y * 0.29) * 100;
     this._markings = buildFishMarkings(specDef.pattern, this._seed);
 
@@ -283,7 +285,7 @@ export class Fish {
     return Math.max(2.8, 5.2 * this.size);
   }
 
-  updateAmbient(dt, width, height, allFish = [], time = 0) {
+  updateAmbient(dt, width, height, allFish = [], time = 0, pointer = null) {
     const clampedDt = Math.min(0.05, Math.max(0, dt || 0));
     if (clampedDt <= 0) return;
 
@@ -295,6 +297,24 @@ export class Fish {
     }
 
     let desiredTurn = this._wanderAngle * 0.75 + Math.sin(time * 0.65 + this._seed) * 0.35;
+
+    // 1b. Startle & flee from the mouse cursor: fish turn hard away from it
+    //     and dart off with a burst of speed, then calm back down.
+    if (pointer && pointer.active) {
+      const dx = this.x - pointer.x;
+      const dy = this.y - pointer.y;
+      const dist = Math.hypot(dx, dy);
+      const fleeRadius = (this.isPuffer ? 26 : 34) * Math.max(0.8, this.size);
+      if (dist < fleeRadius && dist > 0.001) {
+        const urgency = 1 - dist / fleeRadius;
+        this._fear = Math.min(1.5, Math.max(this._fear, 0.4 + urgency * 1.1));
+        desiredTurn += normalizeAngle(Math.atan2(dy, dx) - this.angle) * (6 + urgency * 8);
+      }
+    }
+
+    // Panic fades smoothly once the cursor moves away
+    this._fear = Math.max(0, this._fear - clampedDt * 0.9);
+    const panic = Math.min(1.25, this._fear);
 
     // 2. Soft boundary avoidance (curves gracefully back into the pond)
     const margin = Math.max(18, Math.min(width, height) * 0.12);
@@ -308,7 +328,7 @@ export class Fish {
     if (edgeX !== 0 || edgeY !== 0) {
       const toCenter = Math.atan2(edgeY, edgeX);
       const diff = normalizeAngle(toCenter - this.angle);
-      desiredTurn += diff * 3.2;
+      desiredTurn += diff * (3.2 + panic * 2.5);
     }
 
     // 3. Subtle separation so ambient fish avoid stacking right on top of each other
@@ -336,7 +356,7 @@ export class Fish {
       }
     }
 
-    const maxTurnRate = this.isPuffer ? 1.8 : 2.1;
+    const maxTurnRate = (this.isPuffer ? 1.8 : 2.1) * (1 + panic * 2.4);
     const dAng = Math.max(-maxTurnRate, Math.min(maxTurnRate, desiredTurn)) * clampedDt;
     this.angle = normalizeAngle(this.angle + dAng);
 
@@ -344,9 +364,12 @@ export class Fish {
     const targetBend = Math.max(-0.9, Math.min(0.9, (dAng / clampedDt) * 0.42));
     this._turnBend += (targetBend - this._turnBend) * Math.min(1, clampedDt * 6.5);
 
-    // Gentle speed modulation
-    const targetSpeed = this._baseSpeed * (0.85 + 0.28 * Math.sin(time * 0.9 + this._seed));
-    this.speed += (targetSpeed - this.speed) * Math.min(1, clampedDt * 3.0);
+    // Gentle speed modulation, with a panic sprint while fleeing the cursor
+    const targetSpeed =
+      this._baseSpeed *
+      (0.85 + 0.28 * Math.sin(time * 0.9 + this._seed)) *
+      (1 + panic * 2.4);
+    this.speed += (targetSpeed - this.speed) * Math.min(1, clampedDt * (3.0 + panic * 9));
 
     this.x += Math.cos(this.angle) * this.speed * clampedDt;
     this.y += Math.sin(this.angle) * this.speed * clampedDt;
@@ -356,7 +379,7 @@ export class Fish {
     this.y = Math.max(6, Math.min(height - 6, this.y));
 
     // Advance undulation phase smoothly with speed
-    this.tailFreq = this.isPuffer ? 4.8 : 5.6 + (this.speed / 30) * 1.8;
+    this.tailFreq = this.isPuffer ? 4.8 : 5.6 + (this.speed / 30) * 1.8 + panic * 4;
     this.phase += clampedDt * this.tailFreq;
 
     this._computeSpine();
