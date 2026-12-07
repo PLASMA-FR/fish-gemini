@@ -10,6 +10,7 @@ import { createPondPopulation } from './engine/fish.js';
 import { FORMATIONS, DanceChoreographer } from './engine/dance.js';
 import { AudioAnalyzer } from './audio/analyzer.js';
 import { ChiptuneAudio } from './audio/chiptune.js';
+import { Soundboard, PAD_KEYS } from './audio/soundboard.js';
 import { FeedingFrenzyGame } from './game/frenzy.js';
 
 const STORAGE_HIGHSCORE_KEY = 'fishGemini.highScore';
@@ -36,6 +37,7 @@ const pondFish = createPondPopulation(vw, vh, 16);
 const choreographer = new DanceChoreographer();
 const analyzer = new AudioAnalyzer();
 const chiptune = new ChiptuneAudio();
+const soundboard = new Soundboard();
 
 // App state
 let mode = 'wallpaper'; // 'wallpaper' | 'windowed' | 'frenzy'
@@ -46,6 +48,9 @@ let elapsedTime = 0;
 let lastFrameTime = performance.now();
 let frameCount = 0;
 let smoothFps = 60;
+// Last known cursor position (virtual pond coordinates). Kept by the pond so
+// koi can scatter away from the pointer, even in click-through wallpaper mode.
+const pointer = { x: -1e4, y: -1e4, active: false };
 let lastAudioState = {
   active: false,
   energy: 0,
@@ -141,6 +146,10 @@ function setMode(nextMode, notifyShell = true) {
 
   mode = normalized;
 
+  if (mode === 'frenzy' && soundpadOpen) {
+    toggleSoundpad(false);
+  }
+
   if (mode === 'frenzy') {
     if (prevMode !== 'frenzy') {
       frenzyGame.setBestScore(highScore);
@@ -177,6 +186,131 @@ function toggleMusic(notifyShell = true) {
   return nextMuted;
 }
 
+// ==================== Soundpad ====================
+
+const soundpadEl = document.getElementById('soundpad');
+const soundpadGrid = document.getElementById('soundpad-grid');
+const soundpadAddBtn = document.getElementById('soundpad-add');
+const soundpadStopBtn = document.getElementById('soundpad-stop');
+const soundpadVolume = document.getElementById('soundpad-volume');
+
+let soundpadOpen = false;
+
+function padKeyLabel(code) {
+  return code.replace(/^Key/, '');
+}
+
+function base64ToArrayBuffer(b64) {
+  const bin = window.atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+// Small procedural WAV used by the debug hook / automated checks.
+function makeTestTone(freq = 440, seconds = 0.6, sampleRate = 44100) {
+  const samples = Math.floor(seconds * sampleRate);
+  const buffer = new ArrayBuffer(44 + samples * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i++) {
+    const env = Math.min(1, i / (sampleRate * 0.01), (samples - i) / (sampleRate * 0.05));
+    const s = Math.sin((2 * Math.PI * freq * i) / sampleRate) * 0.5 * env;
+    view.setInt16(44 + i * 2, s * 0x7fff, true);
+  }
+  return buffer;
+}
+
+function renderSoundpad() {
+  soundpadGrid.innerHTML = '';
+  for (let i = 0; i < PAD_KEYS.length; i++) {
+    const pad = soundboard.pads[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pad' + (pad ? '' : ' empty');
+
+    const key = document.createElement('span');
+    key.className = 'pad-key';
+    key.textContent = padKeyLabel(PAD_KEYS[i]);
+
+    const name = document.createElement('span');
+    name.className = 'pad-name';
+    name.textContent = pad ? pad.name : 'empty';
+
+    btn.append(key, name);
+    btn.addEventListener('click', () => triggerPad(i));
+    btn.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      if (pad) {
+        soundboard.removePad(i);
+        renderSoundpad();
+      }
+    });
+    soundpadGrid.appendChild(btn);
+  }
+}
+
+function flashPad(index) {
+  const el = soundpadGrid.children[index];
+  if (!el) return;
+  el.classList.add('flash');
+  window.setTimeout(() => el.classList.remove('flash'), 220);
+}
+
+function triggerPad(index) {
+  if (soundboard.play(index)) flashPad(index);
+}
+
+function toggleSoundpad(force) {
+  soundpadOpen = typeof force === 'boolean' ? force : !soundpadOpen;
+  soundpadEl.classList.toggle('hidden', !soundpadOpen);
+  if (soundpadOpen) {
+    soundboard.unlock();
+    renderSoundpad();
+  }
+  return soundpadOpen;
+}
+
+async function addSounds() {
+  if (!window.koiAPI || typeof window.koiAPI.pickSounds !== 'function') return;
+  const files = await window.koiAPI.pickSounds();
+  for (const file of files || []) {
+    try {
+      await soundboard.loadSound(file.name, base64ToArrayBuffer(file.data));
+    } catch (err) {
+      console.warn('[Fish Gemini] Could not load sound:', file.name, err);
+    }
+  }
+  renderSoundpad();
+}
+
+soundpadAddBtn.addEventListener('click', () => {
+  addSounds();
+});
+
+soundpadStopBtn.addEventListener('click', () => {
+  soundboard.stopAll();
+});
+
+soundpadVolume.addEventListener('input', () => {
+  soundboard.setVolume(soundpadVolume.value / 100);
+});
+
 // ==================== Resize & Input Handling ====================
 
 function handleResize() {
@@ -212,7 +346,15 @@ window.addEventListener('resize', handleResize);
 
 window.addEventListener('mousemove', (e) => {
   const pos = clientToVirtual(e.clientX, e.clientY);
+  pointer.x = pos.x;
+  pointer.y = pos.y;
+  pointer.active = true;
   frenzyGame.setPointer(pos.x, pos.y);
+});
+
+// When the cursor leaves the window entirely, let the fish relax again
+window.addEventListener('mouseout', (e) => {
+  if (!e.relatedTarget) pointer.active = false;
 });
 
 window.addEventListener('mousedown', (e) => {
@@ -251,6 +393,30 @@ window.addEventListener('mousedown', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   chiptune.unlock();
+
+  // P: toggle the soundpad
+  if (e.code === 'KeyP') {
+    e.preventDefault();
+    toggleSoundpad();
+    return;
+  }
+
+  // Escape closes the soundpad before anything else
+  if (e.code === 'Escape' && soundpadOpen) {
+    e.preventDefault();
+    toggleSoundpad(false);
+    return;
+  }
+
+  // While the soundpad is open, its pad hotkeys take priority
+  if (soundpadOpen) {
+    const padIndex = PAD_KEYS.indexOf(e.code);
+    if (padIndex !== -1) {
+      e.preventDefault();
+      triggerPad(padIndex);
+      return;
+    }
+  }
 
   // ESC: Exit Feeding Frenzy -> wallpaper / windowed pond
   if (e.code === 'Escape') {
@@ -345,12 +511,15 @@ function tick(dt) {
 
   // Wallpaper / Windowed Pond + Music-Reactive Dancing Fish Mode
   lastAudioState = analyzer.update(dt);
-  water.update(dt, lastAudioState.energy);
+  // When no external audio is active, the soundpad drives the dance itself
+  const danceAudio =
+    !lastAudioState.active && soundboard.isPlaying() ? soundboard.getAudioState(dt) : lastAudioState;
+  water.update(dt, danceAudio.energy);
 
-  choreographer.update(dt, pondFish, lastAudioState, vw, vh, water);
+  choreographer.update(dt, pondFish, danceAudio, vw, vh, water);
   if (choreographer.getBlend() < 0.002) {
     for (const fish of pondFish) {
-      fish.updateAmbient(dt, vw, vh, pondFish, elapsedTime);
+      fish.updateAmbient(dt, vw, vh, pondFish, elapsedTime, pointer);
     }
   }
 
@@ -438,6 +607,17 @@ async function bootstrap() {
         }
       });
     }
+
+    // Cursor position forwarded from the main process while in wallpaper mode
+    if (typeof window.koiAPI.onPointer === 'function') {
+      window.koiAPI.onPointer((pt) => {
+        if (!pt) return;
+        const pos = clientToVirtual(pt.x, pt.y);
+        pointer.x = pos.x;
+        pointer.y = pos.y;
+        pointer.active = true;
+      });
+    }
   } else {
     // Standalone browser defaults / query overrides
     if (queryFormation) setFormation(queryFormation);
@@ -497,6 +677,34 @@ window.__koiDebug = {
   setPointer(vx, vy) {
     frenzyGame.setPointer(vx, vy);
   },
+  toggleSoundpad(open) {
+    return toggleSoundpad(open);
+  },
+  soundpadState() {
+    return {
+      open: soundpadOpen,
+      pads: soundboard.pads.map((p) => p.name),
+      playing: soundboard.isPlaying(),
+      volume: soundboard.getVolume(),
+    };
+  },
+  async loadTestTone(freq = 440) {
+    const pad = await soundboard.loadSound(`tone ${Math.round(freq)}Hz`, makeTestTone(freq));
+    renderSoundpad();
+    return pad ? pad.name : null;
+  },
+  playPad(index) {
+    triggerPad(index);
+    return soundboard.isPlaying();
+  },
+  fishSnapshot() {
+    return pondFish.map((f) => ({
+      x: Math.round(f.x),
+      y: Math.round(f.y),
+      fear: Number(f._fear.toFixed(2)),
+      speed: Math.round(f.speed),
+    }));
+  },
   stepFrames(count = 1, dt = 1 / 60) {
     const n = Math.max(1, Math.min(600, Math.round(count)));
     for (let i = 0; i < n; i++) {
@@ -518,6 +726,7 @@ window.__koiDebug = {
       highScore,
       virtualWidth: vw,
       virtualHeight: vh,
+      pointer: { x: Math.round(pointer.x), y: Math.round(pointer.y), active: pointer.active },
       pondFishCount: pondFish.length,
       fps: Math.round(smoothFps),
       frameCount,

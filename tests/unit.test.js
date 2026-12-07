@@ -211,6 +211,36 @@ test('Fish & createPondPopulation produce all 8 species and update cleanly', asy
   assert.ok(Number.isFinite(small.x) && Number.isFinite(small.y));
 });
 
+test('Fish flee from a nearby cursor and calm back down afterwards', async () => {
+  const { Fish } = await importRendererModule('engine/fish.js');
+
+  // Pointer just behind the tail: the fish should bolt straight away from it.
+  const fish = new Fish({ id: 7, species: 'kohaku', x: 100, y: 100, angle: 0, size: 1.0 });
+  const pointer = { x: 92, y: 100, active: true };
+  const startDist = Math.hypot(fish.x - pointer.x, fish.y - pointer.y);
+  for (let i = 0; i < 40; i++) {
+    fish.updateAmbient(1 / 60, 320, 180, [fish], i / 60, pointer);
+  }
+  const endDist = Math.hypot(fish.x - pointer.x, fish.y - pointer.y);
+  assert.ok(endDist > startDist + 8, `Expected fish to escape, ${startDist} -> ${endDist}`);
+  assert.ok(fish.speed > fish._baseSpeed * 1.6, `Expected a flee speed burst, got ${fish.speed}`);
+
+  // Pointer right in front of the nose: the fish must start turning away.
+  const fish2 = new Fish({ id: 8, species: 'sanke', x: 100, y: 100, angle: 0, size: 1.0 });
+  const ahead = { x: 120, y: 100, active: true };
+  for (let i = 0; i < 8; i++) {
+    fish2.updateAmbient(1 / 60, 320, 180, [fish2], i / 60, ahead);
+  }
+  assert.ok(Math.cos(fish2.angle) < 0.9, `Expected fish to start turning away, got angle ${fish2.angle}`);
+
+  // Cursor gone: panic decays and speed settles back to normal cruising
+  for (let i = 0; i < 400; i++) {
+    fish.updateAmbient(1 / 60, 320, 180, [fish], i / 60, null);
+  }
+  assert.equal(fish._fear, 0);
+  assert.ok(fish.speed < fish._baseSpeed * 1.5);
+});
+
 test('DanceChoreographer supports all 5 formations, beat ripples, and smooth blend/relax', async () => {
   const { createPondPopulation } = await importRendererModule('engine/fish.js');
   const { FORMATIONS, DanceChoreographer } = await importRendererModule('engine/dance.js');
@@ -277,8 +307,35 @@ test('DanceChoreographer supports all 5 formations, beat ripples, and smooth ble
   assert.equal(dance.getBlend(), 0);
 });
 
+test('DanceChoreographer picks formations from the music tone in auto mode', async () => {
+  const { createPondPopulation } = await importRendererModule('engine/fish.js');
+  const { DanceChoreographer } = await importRendererModule('engine/dance.js');
+
+  const pop = createPondPopulation(320, 180, 16);
+  const dance = new DanceChoreographer();
+  const run = (audio, seconds) => {
+    const dt = 1 / 30;
+    const steps = Math.round(seconds / dt);
+    for (let i = 0; i < steps; i++) {
+      dance.update(dt, pop, { active: true, beat: false, beatDrop: false, buildup: 0, ...audio }, 320, 180, null);
+    }
+  };
+
+  // Bass-heavy passage -> concentric orbit rings
+  run({ energy: 0.5, bass: 0.95, mid: 0.2, treble: 0.05 }, 8);
+  assert.equal(dance.getCurrentFormation(), 'concentricOrbit');
+
+  // Bright treble passage -> radial star pinwheel
+  run({ energy: 0.5, bass: 0.05, mid: 0.2, treble: 0.95 }, 8);
+  assert.equal(dance.getCurrentFormation(), 'radialStar');
+
+  // Calm, quiet passage -> gentle twin circles
+  run({ energy: 0.05, bass: 0.05, mid: 0.05, treble: 0.05 }, 8);
+  assert.equal(dance.getCurrentFormation(), 'twinCircles');
+});
+
 // ============================================================================
-// 4. Audio Analyzer Unit Tests (audio/analyzer.js)
+// 4. Audio Analyzer & Soundboard Unit Tests (audio/)
 // ============================================================================
 
 test('AudioAnalyzer demo beat mode emits beats, beatDrops, and cleanly turns off', async () => {
@@ -311,6 +368,28 @@ test('AudioAnalyzer demo beat mode emits beats, beatDrops, and cleanly turns off
   const offState = analyzer.update(1 / 60);
   assert.equal(offState.active, false);
   assert.equal(offState.source, 'off');
+});
+
+test('Soundboard splits spectrum bands and maps unique pad hotkeys', async () => {
+  const { PAD_KEYS, MAX_PADS, splitBands } = await importRendererModule('audio/soundboard.js');
+
+  assert.equal(PAD_KEYS.length, MAX_PADS);
+  assert.equal(PAD_KEYS.length, 12);
+  assert.equal(new Set(PAD_KEYS).size, PAD_KEYS.length, 'Pad hotkeys must be unique');
+
+  // Spectrum with strong bass, some mids, no treble
+  const freq = new Uint8Array(100);
+  for (let i = 0; i < 5; i++) freq[i] = 255;
+  for (let i = 10; i < 30; i++) freq[i] = 128;
+
+  const bands = splitBands(freq);
+  assert.ok(bands.bass > 0.5, `Expected strong bass, got ${bands.bass}`);
+  assert.ok(bands.bass > bands.mid && bands.bass > bands.treble);
+  assert.ok(bands.mid > 0.04, `Expected some mids, got ${bands.mid}`);
+  assert.equal(bands.treble, 0);
+
+  assert.deepEqual(splitBands(new Uint8Array(0)), { bass: 0, mid: 0, treble: 0 });
+  assert.deepEqual(splitBands(null), { bass: 0, mid: 0, treble: 0 });
 });
 
 // ============================================================================

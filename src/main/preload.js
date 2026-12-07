@@ -46,4 +46,28 @@ contextBridge.exposeInMainWorld('koiAPI', {
     ipcRenderer.on('koi:command', handler);
     return () => ipcRenderer.removeListener('koi:command', handler);
   },
+
+  /**
+   * Open a native file picker in the main process and return the chosen
+   * audio files as [{ name, data }] where data is base64-encoded bytes.
+   */
+  pickSounds: () => ipcRenderer.invoke('koi:pickSounds'),
+
+  /**
+   * Listen for OS cursor position updates ({ x, y } in window coordinates),
+   * forwarded by the main process while running as a live wallpaper.
+   * Returns an unsubscribe callback.
+   */
+  onPointer: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => {
+      try {
+        callback(payload);
+      } catch (err) {
+        console.error('[koiAPI.onPointer] listener error:', err);
+      }
+    };
+    ipcRenderer.on('koi:pointer', handler);
+    return () => ipcRenderer.removeListener('koi:pointer', handler);
+  },
 });

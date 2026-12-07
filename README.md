@@ -8,6 +8,8 @@ A cross-platform (**Windows**, **Linux**, and **macOS**) pixel-art koi pond desk
 
 ### 1. Live Pixel-Art Koi Pond Wallpaper
 - Renders a crisp, nearest-neighbor upscaled pixel-art koi pond behind your desktop icons and windows (or in a resizable interactive window).
+
+- Skittish koi: they dart away from your mouse cursor and settle back down when it leaves the pond.
 - Layered turquoise wave bands, animated cellular water caustics, river pebble clusters, and notched green lily pads with occasional pink lotus blossoms floating above the fish.
 - **8 articulated pixel-art species** with sinuous S-curve spine animation, pectoral fins, forked tails, and soft drop shadows:
   - *Kohaku* (white with bright red markings)
@@ -34,6 +36,11 @@ A cross-platform (**Windows**, **Linux**, and **macOS**) pixel-art koi pond desk
 - **Progression:** Eating smaller fish triggers retro 8-bit chomp SFX, pixel splash particles, floating score popups, and fills your growth bar. Leveling up grows your koi so you can eat larger fish tiers and grants `+1 LIFE`.
 - **Arcade Audio & High Scores:** Procedural Web Audio 8-bit chiptune soundtrack (toggleable with `M`), retro SFX, and locally persisted `BEST` high score.
 
+### 4. Soundpad
+- Press `P` to open a 12-pad soundboard overlay. Click pads or use the printed hotkeys (`Q W E R / A S D F / Z X C V`) to fire short sounds.
+- **+ ADD SOUNDS** opens a native file picker (WAV, MP3, OGG, FLAC, M4A, AAC, OPUS), everything mixes through a master volume slider, **STOP ALL** cuts playback, and right-clicking a pad removes it.
+- The koi **dance to the soundpad audio** too: when no external audio is playing, the pad mix feeds the dance choreographer's analyser.
+
 ---
 
 ## Controls & Shortcuts
@@ -42,7 +49,7 @@ A cross-platform (**Windows**, **Linux**, and **macOS**) pixel-art koi pond desk
 Click the pixel-fish tray icon to control Fish Gemini at any time:
 - **Mode:** `Live Desktop Wallpaper`, `Windowed Pond`, `Play Feeding Frenzy`
 - **Dancing Fish Audio:** `System Audio (Loopback)`, `Microphone`, `Built-in Demo Beat`, `Off`
-- **Dance Formation:** `Auto Cycle`, `Grand Carousel`, `Twin Circles`, `Radial Star`, `Huddle & Burst`, `Concentric Orbit`
+- **Dance Formation:** `Auto (Follows Music)`, `Grand Carousel`, `Twin Circles`, `Radial Star`, `Huddle & Burst`, `Concentric Orbit`
 - **Audio:** `Toggle Arcade Music (M)`
 - **App:** `Quit`
 
@@ -50,11 +57,13 @@ Click the pixel-fish tray icon to control Fish Gemini at any time:
 | Key | Action |
 | --- | --- |
 | `F` | Launch **Feeding Frenzy** |
-| `ESC` | Exit **Feeding Frenzy** and return to pond/wallpaper mode |
+| `P` | Toggle the **Soundpad** |
+| `Q W E R / A S D F / Z X C V` | Trigger soundpad pads (while the soundpad is open) |
+| `ESC` | Exit **Feeding Frenzy** / close the **Soundpad** |
 | `M` | Toggle 8-bit arcade music on/off |
 | `D` | Toggle built-in **Demo Beat** dance mode |
 | `1` – `5` | Preview individual dance formations (Carousel, Twin Circles, Radial Star, Huddle & Burst, Concentric Orbit) |
-| `0` | Reset dance formation to **Auto Cycle** |
+| `0` | Reset dance formation to **Auto (Follows Music)** |
 
 ### CLI Flags
 Launch directly in a specific mode or audio source:

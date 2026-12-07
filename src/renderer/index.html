@@ -32,10 +32,133 @@
       image-rendering: pixelated;
       image-rendering: crisp-edges;
     }
+
+    /* ---------- Soundpad ---------- */
+
+    .soundpad {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      width: min(920px, 94vw);
+      background: rgba(6, 26, 34, 0.88);
+      border: 2px solid #7fd8e8;
+      box-shadow: 0 0 0 2px #06222c, 6px 6px 0 rgba(4, 18, 24, 0.6);
+      padding: 10px 12px 12px;
+      font-family: 'Courier New', monospace;
+      color: #d8f6ff;
+      z-index: 50;
+    }
+
+    .soundpad.hidden {
+      display: none;
+    }
+
+    .soundpad-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .soundpad-title {
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #9fe8f5;
+    }
+
+    .soundpad-hint {
+      font-size: 11px;
+      opacity: 0.65;
+    }
+
+    .soundpad-header .spacer {
+      flex: 1;
+    }
+
+    .soundpad button {
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      color: #d8f6ff;
+      background: #0d3a48;
+      border: 2px solid #2f7d90;
+      padding: 3px 10px;
+    }
+
+    .soundpad button:hover {
+      background: #145166;
+      border-color: #7fd8e8;
+    }
+
+    .soundpad input[type="range"] {
+      width: 110px;
+      accent-color: #7fd8e8;
+    }
+
+    .soundpad-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+    }
+
+    .pad {
+      position: relative;
+      text-align: left;
+      min-height: 52px;
+      background: #0b3040;
+      border: 2px solid #276579;
+      padding: 6px 8px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .pad:hover {
+      border-color: #7fd8e8;
+    }
+
+    .pad.empty {
+      opacity: 0.45;
+    }
+
+    .pad .pad-key {
+      position: absolute;
+      right: 4px;
+      top: 2px;
+      font-size: 10px;
+      color: #9fe8f5;
+      opacity: 0.8;
+    }
+
+    .pad .pad-name {
+      display: block;
+      margin-top: 12px;
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pad.flash {
+      background: #1f6d84;
+      border-color: #bff4ff;
+    }
   </style>
 </head>
 <body>
   <canvas id="pond"></canvas>
+  <div id="soundpad" class="soundpad hidden">
+    <div class="soundpad-header">
+      <span class="soundpad-title">SOUNDPAD</span>
+      <span class="soundpad-hint">P: toggle &middot; hotkeys shown on pads &middot; right-click a pad to remove</span>
+      <span class="spacer"></span>
+      <button id="soundpad-add" type="button">+ ADD SOUNDS</button>
+      <button id="soundpad-stop" type="button">STOP ALL</button>
+      <input id="soundpad-volume" type="range" min="0" max="100" value="80" title="Volume" />
+    </div>
+    <div id="soundpad-grid" class="soundpad-grid"></div>
+  </div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

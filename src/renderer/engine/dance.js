@@ -21,7 +21,6 @@ export class DanceChoreographer {
     this.blend = 0; // 0 = pure ambient, 1 = full synchronized dance
     this.time = 0;
     this.formationTimer = 0;
-    this.formationDuration = 11.5; // seconds per auto formation
 
     // Beat-reactive pulse & burst envelopes
     this._beatPulse = 0;
@@ -117,20 +116,41 @@ export class DanceChoreographer {
         this._spawnBeatRipples(water, cx, cy, minDim, Math.max(0.85, bass), treble, true);
         this._rippleCooldown = 0.22;
       }
-
-      // On auto mode, major beat drops can smoothly advance formation once current one has had air time
-      if (this.mode === 'auto' && this.formationTimer >= 6.0) {
-        this.formationIndex = (this.formationIndex + 1) % FORMATIONS.length;
-        this.formationTimer = 0;
-      }
     }
 
-    // Cycle formations automatically in 'auto' mode
-    if (this.mode === 'auto' && active && this.formationTimer >= this.formationDuration) {
-      this.formationIndex = (this.formationIndex + 1) % FORMATIONS.length;
-      this.formationTimer = 0;
-      if (FORMATIONS[this.formationIndex] === 'huddleBurst') {
-        this._burstEnvelope = 0;
+    // In 'auto' mode the formation follows the music itself instead of a
+    // fixed timer: bass-heavy passages orbit, bright highs go radial, buildups
+    // and drops huddle & burst, calm sections settle into twin circles and a
+    // balanced mix carousels. Every formation stays on screen briefly.
+    if (this.mode === 'auto' && active) {
+      const current = FORMATIONS[this.formationIndex];
+      const scores = {
+        carousel: 0.35 + energy * 1.2,
+        twinCircles: 0.35 + Math.max(0, 1 - energy * 1.4) * 1.1,
+        radialStar: 0.35 + treble * 1.5 + (beat ? 0.15 : 0),
+        huddleBurst: 0.35 + buildup * 1.2 + this._burstEnvelope * 0.9 + bass * 0.35,
+        concentricOrbit: 0.35 + bass * 1.55,
+      };
+
+      let best = current;
+      let bestScore = (scores[current] ?? 0) + 0.18; // slight stickiness to the current one
+      for (const name of FORMATIONS) {
+        if (name === current) continue;
+        if (scores[name] > bestScore) {
+          best = name;
+          bestScore = scores[name];
+        }
+      }
+
+      // Louder music reacts faster, but never flicker between formations.
+      const minAir = Math.max(2.8, 6.2 - energy * 2.4);
+      if (best !== current && this.formationTimer >= minAir) {
+        this.formationIndex = FORMATIONS.indexOf(best);
+        this.formationTimer = 0;
+        this._beatPulse = Math.max(this._beatPulse, 0.5);
+        if (best === 'huddleBurst') {
+          this._burstEnvelope = Math.max(this._burstEnvelope, 0.35);
+        }
       }
     }
 
